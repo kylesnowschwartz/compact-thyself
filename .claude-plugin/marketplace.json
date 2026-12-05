@@ -1,0 +1,6 @@
+{
+  "name": "compact-thyself",
+  "description": "compact-thyself: Claude watches its context use and compacts itself",
+  "owner": { "name": "kylesnowschwartz" },
+  "plugins": [{ "name": "compact-thyself", "source": "./" }]
+}

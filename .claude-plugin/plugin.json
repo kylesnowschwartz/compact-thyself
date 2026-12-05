@@ -1,0 +1,7 @@
+{
+  "name": "compact-thyself",
+  "version": "0.1.0",
+  "description": "Shows Claude its context use after each tool call and lets it compact the conversation itself, then carry on",
+  "author": { "name": "Kyle Snow Schwartz" },
+  "license": "MIT"
+}
