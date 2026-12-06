@@ -1,0 +1,5 @@
+# 27: Reorder quantities
+
+Read `data/reorder_notes.md`. The decisions recorded in these meeting notes set how many units to reorder for each product category, and a later decision can replace an earlier one.
+
+Create `stockroom/reorder.py` with `reorder_quantity(category)` that returns the quantity as an `int`, following every decision in the notes.
