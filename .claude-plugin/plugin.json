@@ -1,7 +1,17 @@
 {
   "name": "compact-thyself",
-  "version": "0.1.0",
-  "description": "Shows Claude its context use after each tool call and lets it compact the conversation itself, then carry on",
-  "author": { "name": "Kyle Snow Schwartz" },
-  "license": "MIT"
+  "version": "0.2.0",
+  "description": "Shows Claude its context use against a target and lets it compact the conversation itself, then carry on",
+  "author": {
+    "name": "Kyle Snow Schwartz"
+  },
+  "license": "MIT",
+  "userConfig": {
+    "target_tokens": {
+      "type": "number",
+      "title": "Target (tokens)",
+      "description": "The context size, in tokens, where Claude should compact at the next end of a unit of work. 0: 40% of the model window.",
+      "default": 0
+    }
+  }
 }

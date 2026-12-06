@@ -1,37 +1,130 @@
 import { expect, test } from 'claude-code/testing'
-import { gaugeLine } from '../hooks/gauge'
+import { gaugeLine, isGaugeDue, targetTokens } from '../hooks/gauge'
 
 const TOOL = 'mcp__compact-thyself__compact_thyself'
 const SUMMARY = { role: 'user', text: 'summary', toolUses: [] }
 
-test('gauge line formats known and unknown figures', () => {
-  expect(gaugeLine(41234, 200000)).toBe('[fuel] ctx 41.2k/200.0k (21%)')
-  expect(gaugeLine(41234, undefined)).toBe('[fuel] ctx 41.2k')
-  expect(gaugeLine(undefined, 200000)).toBeUndefined()
-})
-
-test('main-conversation tool results carry the gauge, against the auto-compact point', async ($, on) => {
-  on('session.usage', (_, e) => ({
+function usage(tokens: () => number) {
+  return (_: unknown, e: unknown) => ({
     value: {
       startedAt: 0,
       rateLimits: [],
       context: {
-        tokens: 80000,
+        tokens: tokens(),
         window: 200000,
-        percent: 40,
+        percent: 0,
         breakdown: (e as { breakdown?: string }).breakdown
           ? ({ isAutoCompactEnabled: true, autoCompactThreshold: 160000 } as never)
           : undefined,
       },
     },
-  }))
-  on('tool.call', () => ({ result: 'ok' }))
+  })
+}
 
-  const main = await $.tool.call({ tool: 'Bash', command: 'ls' })
-  expect(main.context).toEqual(['[fuel] ctx 80.0k/160.0k (50%)'])
+test('gauge line shows the target, the standing against it, and the hard limit', () => {
+  expect(gaugeLine(310000, 400000, 950000)).toBe('[fuel] ctx 310.0k · target 400.0k (78%) · hard limit 950.0k')
+  expect(gaugeLine(431000, 400000, 950000)).toBe('[fuel] ctx 431.0k · target 400.0k (over by 31.0k) · hard limit 950.0k')
+  expect(gaugeLine(41234, undefined, undefined)).toBe('[fuel] ctx 41.2k')
+  expect(gaugeLine(undefined, 400000, 950000)).toBeUndefined()
+})
+
+test('the target is the configured count, else 40% of the window, and sits below the hard limit', () => {
+  expect(targetTokens(undefined, 1000000, 950000)).toBe(400000)
+  expect(targetTokens(0, 1000000, 950000)).toBe(400000)
+  expect(targetTokens(80000, 1000000, 200000)).toBe(80000)
+  expect(targetTokens(undefined, 1000000, 300000)).toBe(240000)
+  expect(targetTokens(500000, 1000000, 300000)).toBe(240000)
+})
+
+test('the gauge is due at first and then after growth of 5% of the target', () => {
+  expect(isGaugeDue(1000, undefined, 400000)).toBe(true)
+  expect(isGaugeDue(119999, 100000, 400000)).toBe(false)
+  expect(isGaugeDue(120000, 100000, 400000)).toBe(true)
+})
+
+test('tool results carry the gauge only when it is due, main conversation only', async ($, on) => {
+  let tokens = 40000
+  on('session.usage', usage(() => tokens))
+  on('tool.call', () => ({ result: 'ok' }))
 
   const sub = await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' })
   expect(sub.context).toBeUndefined()
+
+  const first = await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(first.context).toEqual(['[fuel] ctx 40.0k · target 80.0k (50%) · hard limit 160.0k'])
+
+  tokens = 43000
+  const soon = await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(soon.context).toBeUndefined()
+
+  tokens = 44000
+  const grown = await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(grown.context).toEqual(['[fuel] ctx 44.0k · target 80.0k (55%) · hard limit 160.0k'])
+})
+
+test('the configured target replaces the default', { options: { target_tokens: 50000 } }, async ($, on) => {
+  on('session.usage', usage(() => 60000))
+  on('tool.call', () => ({ result: 'ok' }))
+  const ran = await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(ran.context).toEqual(['[fuel] ctx 60.0k · target 50.0k (over by 10.0k) · hard limit 160.0k'])
+})
+
+test('each prompt carries the gauge, and counts as shown', async ($, on) => {
+  on('session.usage', usage(() => 40000))
+  on('tool.call', () => ({ result: 'ok' }))
+  const seen: (readonly string[] | undefined)[] = []
+  on('prompt.submit', (_, e) => {
+    seen.push(e.context)
+    return { text: e.text }
+  })
+
+  await $.prompt.submit({ text: 'hello' } as never)
+  await $.prompt.submit({ text: 'again' } as never)
+  expect(seen).toEqual([
+    ['[fuel] ctx 40.0k · target 80.0k (50%) · hard limit 160.0k'],
+    ['[fuel] ctx 40.0k · target 80.0k (50%) · hard limit 160.0k'],
+  ])
+
+  const ran = await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(ran.context).toBeUndefined()
+})
+
+test('a compaction is logged with the reading at the call', async ($, on) => {
+  const written: { path: string; text: string }[] = []
+  on('session.usage', usage(() => 90000))
+  on('session.compact', () => ({ messages: [SUMMARY], tokensBefore: 90000, tokensAfter: 20000 }) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('clock.now', () => ({ value: 0 }))
+  on('session.id', () => ({ value: 's1' }))
+  on('session.cwd', () => ({ value: '/work' }))
+  on('fs.read', () => ({ value: 'earlier\n' }))
+  on('fs.write', (_, e) => {
+    written.push(e as never)
+    return { value: undefined }
+  })
+
+  await $.tool.run({ tool: TOOL, keep: 'k', next_steps: 'n' } as never)
+  await $.session.state({ status: 'idle' })
+
+  expect(written.length).toBe(1)
+  const [write] = written
+  expect(write?.path).toBe('/data/compactions.jsonl')
+  const [earlier, added] = (write?.text ?? '').split('\n')
+  expect(earlier).toBe('earlier')
+  expect(JSON.parse(added ?? '')).toEqual({
+    time: '1970-01-01T00:00:00.000Z',
+    sessionId: 's1',
+    cwd: '/work',
+    outcome: 'compacted',
+    attempt: 1,
+    tokensAtCall: 90000,
+    target: 80000,
+    hardLimit: 160000,
+    tokensBefore: 90000,
+    tokensAfter: 20000,
+  })
 })
 
 test('no gauge when tokens are unknown', async ($, on) => {
