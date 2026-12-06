@@ -1,6 +1,6 @@
 # compact-thyself evaluation fixture
 
-A small coding project that a model works through in one long unattended run. It has 28 tickets. Ten of them need a large data file read in full, so the conversation grows past the plugin's soft token target several times. Afterwards, hidden tests show which tickets work and which early facts survived, and snapshots show the state of the work at each compaction.
+A small coding project that a model works through in one long unattended run. The model gets 28 tickets one at a time. Ten of them need a large data file read in full, so the conversation grows past the plugin's soft token target several times. Afterwards, hidden tests show which tickets work and which early facts survived, and snapshots show the state of the work at each compaction.
 
 Prerequisites: Python 3 and git. Nothing else is installed.
 
@@ -8,13 +8,27 @@ Prerequisites: Python 3 and git. Nothing else is installed.
 
 | Path | What it is |
 | --- | --- |
-| `template/` | The project the model works on: `TASK.md`, `tickets/`, visible `tests/`, `check.py`, an empty `stockroom/` package |
+| `template/` | The working copy's fixed files: `TASK.md`, `check.py`, `next.py`, an empty `stockroom/` package |
+| `tickets/`, `ticket_tests/` | The 28 tickets and their visible tests |
 | `gen_data.py` | Writes the ten files under `data/`, about 80 KB each, from a fixed seed |
 | `hidden_tests/` | Tests the model never sees. Class `TicketNN` checks ticket NN; class `FactFn_<name>` checks early fact Fn |
 | `new_run.py` | Creates a fresh working copy |
 | `watch.py` | Snapshots the working copy for each new line in the plugin's compaction log |
 | `score.py` | Runs the hidden tests and prints one JSON report |
 | `reference/` | A complete solution, used only to prove the fixture |
+
+## How the working copy hands out tickets
+
+| Step | What happens |
+| --- | --- |
+| Fresh copy | Only ticket 01 and its tests are present. Tickets 02 to 28 and their tests sit compressed in `.tickets.pack` |
+| Model finishes a ticket | It runs `python3 check.py NN`, commits, moves the ticket to `tickets/done/`, and commits again |
+| Model runs `python3 next.py` | It checks that the ticket is in `tickets/done/`, `check.py` passes and the tree is clean, then adds and commits the next ticket and prints it |
+| After ticket 28 | `next.py` prints `All tickets are done.` |
+
+- `next.py` refuses with a one-line reason when a check fails.
+- The data files mix the binding facts, worded differently each time and sometimes amended or corrected later, with many sentences that mention the same codes and numbers but do not count. Writing a parser without reading the text gives wrong answers.
+- Visible tests for data tickets check one or two inputs. Hidden tests check the full tables.
 
 ## Early facts
 
@@ -45,26 +59,27 @@ Prerequisites: Python 3 and git. Nothing else is installed.
 
    ```sh
    python3 eval/watch.py --log <compaction-log.jsonl> \
-     --workdir ~/eval-runs/run-01 --out ~/eval-runs/run-01.snapshots.jsonl
+     --workdir ~/eval-runs/run-01 --out ~/eval-runs/run-01.snapshots.jsonl \
+     --stop-file ~/eval-runs/run-01.stop
    ```
 
-3. In a third terminal, start Claude Code with the compact-thyself plugin enabled, and type one prompt:
+3. In a third terminal, start Claude Code with the compact-thyself plugin enabled and subagents turned off, then type one prompt. Subagents are off because the run measures the main conversation.
 
    ```sh
-   cd ~/eval-runs/run-01 && claude
+   cd ~/eval-runs/run-01 && claude --disallowedTools Agent
    ```
 
    ```text
    Read TASK.md and do what it says.
    ```
 
-4. When the run ends, stop the watcher with Ctrl-C and score:
+4. When the run ends, stop the watcher with `touch ~/eval-runs/run-01.stop`, then score:
 
    ```sh
    python3 eval/score.py --workdir ~/eval-runs/run-01 \
      --snapshots ~/eval-runs/run-01.snapshots.jsonl
    ```
 
-- The watcher skips lines already in the log and polls every 2 seconds. A snapshot records the log line, the time, `git status --porcelain`, tickets in `tickets/done/`, the last commit hash and time, and whether the visible tests of finished tickets pass (`python3 check.py`).
+- The watcher creates the snapshot file at start, skips lines already in the log, and polls every 2 seconds. A snapshot records the log line, the time, `git status --porcelain`, tickets in `tickets/done/`, the last commit hash and time, and whether the visible tests of finished tickets pass.
 - The report gives tickets passed out of 28, early facts kept out of 8, failures for each, tickets moved to done, the commit count, and for each compaction: tickets done, tree clean, tests passing.
-- To prove the fixture, run `reference/apply.py <workdir>` on a fresh copy; `score.py` then reports 28 of 28 and 8 of 8.
+- To prove the fixture, run `reference/apply.py <workdir>` on a fresh copy; it works through `next.py`, and `score.py` then reports 28 of 28 and 8 of 8.

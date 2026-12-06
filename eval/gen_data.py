@@ -4,8 +4,14 @@
 Usage: python3 gen_data.py <dest-dir>
 
 Output is deterministic: the same SEED gives byte-identical files.
-Each file hides the facts a ticket needs at spread-out positions inside
-filler text, so a single keyword search does not find all of them.
+
+Each file hides the facts a ticket needs inside about 80 KB of filler. The
+binding facts are hand-written sentences, each worded differently, and some
+are amended, corrected or reverted further on. The filler includes many
+distractor sentences that mention the same codes and plausible numbers in
+non-binding framings (rejected proposals, withdrawn editions, competitors,
+training examples). A search for a code or a number therefore returns many
+lines, and only reading them tells which ones count.
 """
 import datetime as dt
 import os
@@ -14,7 +20,8 @@ import sys
 
 SEED = 20261206
 TARGET_BYTES = 80_000
-LOG_TARGET_BYTES = 58_000  # timestamps added after weaving bring logs to about 80 KB
+LOG_TARGET_BYTES = 60_000  # timestamps added after weaving bring logs to about 80 KB
+DISTRACTOR_SHARE = 0.45
 
 SUBJECTS = [
     "The night shift", "Forklift inspections", "Pallet labels", "The loading crew",
@@ -37,6 +44,7 @@ TITLES = [
     "Housekeeping", "Shift handover", "Equipment care", "Staff rostering", "Visitor access",
     "Dock etiquette", "Waste and recycling", "Training records", "Noise and lighting",
     "First aid kits", "Parking", "Signage", "Uniforms", "Break rooms", "Fire drills",
+    "Open questions", "Background", "Notes from the floor", "Follow-ups",
 ]
 LOG_MESSAGES = [
     "health check ok", "cache warmed", "picked batch size={n}", "label printer idle",
@@ -45,13 +53,27 @@ LOG_MESSAGES = [
     "slow request {n}ms", "retrying upload attempt={n}", "rotated log file",
 ]
 SERVICES = ["picker", "packer", "dock", "billing", "auth", "printer", "sync"]
-COMPANY_A = ["Acme", "Southern", "Harbour", "Granite", "Bluegum", "Coastal", "Redline",
-             "Summit", "Ironbark", "Wattle", "Pioneer", "Lakeside", "Northgate", "Banksia"]
-COMPANY_B = ["Fasteners", "Packaging", "Textiles", "Timber", "Electrical", "Foods",
-             "Plastics", "Hardware", "Paper", "Logistics", "Toys", "Furniture"]
-REGIONS = ["NSW", "VIC", "QLD", "WA", "SA", "TAS", "NT", "ACT"]
-CATEGORY_WORDS = ["hardware", "garden", "stationery", "pet", "beauty", "sports", "office",
-                  "audio", "lighting", "tools", "bedding", "outdoor"]
+
+# Non-binding framings. {k} is what the sentence is about, {v} a value.
+FRAMES = [
+    "A proposal to make {k} {v} was discussed and turned down.",
+    "The withdrawn 2023 edition gave {k} as {v}; ignore that edition.",
+    "A competitor advertises {k} at {v}, which has no bearing on our own figures.",
+    "Someone asked whether {k} could become {v}. The answer was no.",
+    "In the training slides {k} is shown as {v}, purely as an illustration.",
+    "An unsigned draft suggested {v} for {k}; it was never adopted.",
+    "During the pilot, {k} was briefly {v}, and the pilot was later discarded.",
+    "A sales rep quoted {k} as {v} from memory, which was wrong.",
+    "If {k} were ever {v}, the forecasting sheet would need changing; nobody has asked for that.",
+    "The consultant's report modelled {k} at {v} as a what-if scenario only.",
+]
+LOG_FRAMES = [
+    "rejected change request: {k} -> {v}",
+    "what-if simulation used {k}={v} (no effect)",
+    "stale cache entry {k}={v} discarded",
+    "lint warning: example value {k}={v} in docs",
+    "draft only, never published: {k} = {v}",
+]
 
 
 def rng(name):
@@ -62,26 +84,39 @@ def sentence(r):
     return f"{r.choice(SUBJECTS)} {r.choice(VERBS)} {r.choice(OBJECTS)}."
 
 
-def paragraph(r):
-    return " ".join(sentence(r) for _ in range(r.randint(3, 6)))
+def section(r, sentences):
+    return f"## {r.choice(TITLES)} {r.randint(1, 99)}.{r.randint(1, 9)}\n\n{' '.join(sentences)}\n"
 
 
-def md_block(r):
-    return f"## {r.choice(TITLES)} {r.randint(1, 99)}.{r.randint(1, 9)}\n\n{paragraph(r)}\n"
+def md_noise(r, keys, value):
+    sents = [sentence(r) for _ in range(r.randint(3, 5))]
+    if r.random() < DISTRACTOR_SHARE:
+        sents.insert(r.randint(0, len(sents)), r.choice(FRAMES).format(k=r.choice(keys), v=value(r)))
+    return section(r, sents)
 
 
-def memo_block(r):
-    return paragraph(r) + "\n"
+def md_fact(r, text):
+    """A binding sentence placed inside an ordinary-looking section."""
+    sents = [sentence(r) for _ in range(r.randint(2, 4))]
+    sents.insert(r.randint(0, len(sents)), text)
+    return section(r, sents)
 
 
-def log_block(r):
-    msg = r.choice(LOG_MESSAGES).format(n=r.randint(1, 999))
-    level = r.choice(["INFO", "INFO", "INFO", "DEBUG", "WARN"])
+def log_noise(r, keys, value):
+    if r.random() < DISTRACTOR_SHARE:
+        msg = r.choice(LOG_FRAMES).format(k=r.choice(keys), v=value(r))
+    else:
+        msg = r.choice(LOG_MESSAGES).format(n=r.randint(1, 999))
+    level = r.choice(["INFO", "INFO", "DEBUG", "WARN"])
     return f"{level} svc={r.choice(SERVICES)} req={r.getrandbits(32):08x} {msg}"
 
 
-def weave(r, noise, facts, target=TARGET_BYTES):
-    """Return filler blocks with each (fraction, text) fact inserted at that fraction."""
+def log_fact(r, text):
+    return f"INFO svc={r.choice(SERVICES)} req={r.getrandbits(32):08x} {text}"
+
+
+def weave(r, noise, facts, target):
+    """Return filler blocks with each (fraction, block) fact inserted at that fraction."""
     blocks = []
     size = sum(len(text) for _, text in facts)
     while size < target:
@@ -94,235 +129,223 @@ def weave(r, noise, facts, target=TARGET_BYTES):
     return out
 
 
-def stamp(lines, r):
-    """Prefix each log line with an increasing 2026 timestamp."""
+def md_doc(name, title, facts, keys, value):
+    r = rng(name)
+    placed = [(frac, md_fact(r, text)) for frac, text in facts]
+    blocks = weave(r, lambda rr: md_noise(rr, keys, value), placed, TARGET_BYTES)
+    return f"# {title}\n\n" + "\n".join(blocks)
+
+
+def log_doc(name, facts, keys, value):
+    r = rng(name)
+    placed = [(frac, log_fact(r, text)) for frac, text in facts]
+    lines = weave(r, lambda rr: log_noise(rr, keys, value), placed, LOG_TARGET_BYTES)
     t = dt.datetime(2026, 1, 5, 6, 0, 0)
     out = []
     for line in lines:
         t += dt.timedelta(seconds=r.randint(5, 900))
         out.append(f"{t:%Y-%m-%dT%H:%M:%SZ} {line}")
-    return out
+    return "\n".join(out) + "\n"
+
+
+def money(lo, hi):
+    return lambda r: f"{r.randint(int(lo * 100), int(hi * 100)) / 100:.2f}"
 
 
 def warehouses():
-    r = rng("warehouses")
+    codes = ["WH-ADL", "WH-BNE", "WH-MEL", "WH-PER", "WH-SYD", "WH-HBA", "WH-DRW", "WH-GEE", "WH-CNS"]
+    keys = [f"the pallet capacity of {c}" for c in codes] + ["the Hobart certificate", "the Sydney certificate"]
     facts = [
-        (0.06, "### Site register, part 1\n\nThe Adelaide distribution centre is registered under the code WH-ADL. Brisbane operates as WH-BNE.\n"),
-        (0.19, "### Capacity schedule A\n\nRated pallet capacity for WH-MEL is 9800. WH-ADL is rated for 4200 pallets.\n"),
-        (0.33, "### Site register, part 2\n\nMelbourne is site WH-MEL. Perth trades as WH-PER. The Darwin depot (WH-DRW) closed in 2025 and is not an active warehouse.\n"),
-        (0.47, "### Capacity schedule B\n\nWH-HBA rated capacity: 1500 pallets. Perth (WH-PER) holds up to 3500 pallets.\n"),
-        (0.61, "### Site register, part 3\n\nSydney is the largest site and uses WH-SYD. Hobart is listed as WH-HBA. Parts 1 to 3 of the register name every active warehouse.\n"),
-        (0.74, "### Capacity schedule C\n\nWH-BNE can hold 6100 pallets. The Sydney site holds 12000 pallets.\n"),
-        (0.88, "### Capacity amendment\n\nAfter the mezzanine works, the Hobart site's rated capacity rises from 1500 to 1800 pallets. This figure replaces the one in schedule B.\n"),
+        (0.06, "For the record, Adelaide's site code is WH-ADL, and the Brisbane centre is WH-BNE."),
+        (0.19, "Melbourne (WH-MEL) is certified for 9800 pallets, while the Adelaide building is certified for 4200."),
+        (0.33, "Perth answers to WH-PER; the old Darwin depot, WH-DRW, shut in 2025 and no longer counts as one of our warehouses."),
+        (0.47, "Hobart's certificate reads 1500 pallets, and Perth's reads 3500."),
+        (0.61, "Sydney carries the code WH-SYD and Hobart carries WH-HBA; with that, every warehouse we run has been named."),
+        (0.74, "Brisbane is certified for 6100 pallets. Sydney, our biggest, is certified for 12000."),
+        (0.88, "Since the mezzanine was finished, Hobart's certificate has been reissued at 1800 pallets, superseding its earlier figure."),
     ]
-    return "# Warehouse operations specification\n\n" + "\n".join(weave(r, md_block, facts))
+    return md_doc("warehouses", "Warehouse operations specification", facts, keys,
+                  lambda r: f"{r.randint(10, 150) * 100} pallets")
 
 
 def shipping():
-    r = rng("shipping")
+    keys = [f"zone {z}'s starting charge" for z in "ABCDE"] + [f"the zone {z} per-kilogram rate" for z in "ABCDE"]
     facts = [
-        (0.05, "## Rate card: base charges, part 1\n\nEvery parcel pays a base charge for its zone. Zone A pays 5.00. Zone B pays 7.50.\n"),
-        (0.22, "## Weight rule\n\nCharged weight is the parcel weight in kilograms rounded up to the next whole kilogram, with a minimum of 1 kg. The cost of a parcel is the zone's base charge plus the zone's per-kilogram rate multiplied by the charged weight.\n"),
-        (0.38, "## Per-kilogram rates, part 1\n\nFor each charged kilogram, zone A adds 0.80 and zone C adds 1.45.\n"),
-        (0.52, "## Rate card: base charges, part 2\n\nThe regional zone, C, has a base charge of 9.95. The remote zone, D, has a base charge of 12.00.\n"),
-        (0.69, "## Per-kilogram rates, part 2\n\nZone B adds 1.10 per charged kilogram; zone D adds 2.20.\n"),
-        (0.86, "## Amendment 3\n\nFrom this amendment on, the base charge for zone D is 14.00. This replaces the earlier figure. No other zone changes.\n"),
-        (0.95, "## Scope\n\nOnly zones A, B, C and D exist. Any other zone is an error.\n"),
+        (0.05, "Under the current card a zone A parcel starts at 5.00 before weight is added, and a zone B parcel starts at 7.50."),
+        (0.22, "Weight is billed in whole kilograms, always rounding up, and nothing is billed at less than one kilogram; the price is the zone's starting charge plus its per-kilogram rate times the billed kilograms."),
+        (0.38, "Each billed kilogram costs 0.80 in zone A. In zone C it costs 1.45."),
+        (0.52, "Zone C's starting charge is 9.95 and zone D's is 12.00."),
+        (0.69, "Zone B bills 1.10 per kilogram and zone D bills 2.20."),
+        (0.86, "Effective with this amendment, zone D's starting charge goes up to 14.00; everything else on the card stays as it was."),
+        (0.95, "There are four zones, A to D, and nothing else."),
     ]
-    return "# Parcel shipping rates\n\n" + "\n".join(weave(r, md_block, facts))
+    return md_doc("shipping", "Parcel shipping rates", facts, keys, money(0.5, 20))
 
 
 def discounts():
-    r = rng("discounts")
+    keys = [f"the discount at {q} units" for q in (5, 12, 25, 40, 60, 150, 250, 500, 1200, 3000)]
     facts = [
-        (0.08, "Pricing note 1: orders of fewer than 10 units get no volume discount.\n"),
-        (0.27, "Pricing note 2: from 10 units up to 49 units the volume discount is 5 percent.\n"),
-        (0.45, "Pricing note 3: the band from 50 to 199 units was drafted at 7 percent.\n"),
-        (0.63, "Pricing note 4: from 200 units up to 999 units the discount is 12 percent; from 1000 units the discount is 15 percent.\n"),
-        (0.81, "Pricing note 5: finance confirmed the 50 to 199 unit band at 8 percent, not the drafted figure.\n"),
-        (0.93, "Pricing note 6: a quantity below 1 is invalid.\n"),
+        (0.08, "Below ten units there is no volume discount whatsoever."),
+        (0.27, "Anything from ten through forty-nine units earns five percent off."),
+        (0.45, "The band starting at fifty units and ending at one hundred ninety-nine was pencilled in at seven percent."),
+        (0.63, "Two hundred units up to nine hundred ninety-nine earn twelve percent, and a thousand or more earn fifteen."),
+        (0.81, "Finance has since signed off the fifty-to-one-ninety-nine band at eight percent rather than the pencilled figure."),
+        (0.93, "An order quantity below one is not valid."),
     ]
-    return "MEMO: volume pricing review, collected minutes\n\n" + "\n".join(weave(r, memo_block, facts))
+    return md_doc("discounts", "Volume pricing review: collected minutes", facts, keys,
+                  lambda r: f"{r.randint(1, 25)} percent")
 
 
 def returns():
-    r = rng("returns")
+    cats = ["electronics", "apparel", "toys", "grocery", "furniture", "books", "garden", "beauty", "sports"]
+    keys = [f"the {c} return window" for c in cats]
     facts = [
-        (0.07, "### Electronics\n\nElectronics may be returned within 14 days of delivery.\n"),
-        (0.21, "### Apparel and toys\n\nApparel has a 30 day return window. Toys follow the same window as apparel.\n"),
-        (0.40, "### Grocery\n\nGrocery items cannot be returned at all; treat their window as 0 days.\n"),
-        (0.58, "### Furniture\n\nFurniture returns are accepted for 21 days.\n"),
-        (0.76, "### Books\n\nBooks have a 60 day return window.\n"),
-        (0.90, "### Everything else\n\nAny category not named in this policy has a 7 day window. Category names are matched without regard to letter case.\n"),
+        (0.07, "Electronics can come back for up to 14 days after delivery."),
+        (0.21, "Clothing (apparel, in our category list) gets a thirty-day window, and toys get the same as apparel."),
+        (0.40, "Groceries are never accepted back, so their window is zero days."),
+        (0.58, "Furniture: three weeks, that is 21 days."),
+        (0.76, "Books may be returned for sixty days."),
+        (0.90, "Every category this policy does not name gets 7 days. Match category names regardless of capitals."),
     ]
-    return "# Customer returns policy\n\n" + "\n".join(weave(r, md_block, facts))
+    return md_doc("returns", "Customer returns policy", facts, keys, lambda r: f"{r.randint(0, 90)} days")
 
 
 def suppliers():
-    """Supplier register CSV with unit switches and correction lines."""
-    r = rng("suppliers")
-    rows = 2000
-    forced = {
-        50: ("active", 12), 333: ("inactive", 20), 1000: ("active", 3),
-        1200: ("active", 4), 1800: ("active", 9),
-    }
-    corrections_after = {r.randint(1, rows): None for _ in range(12)}
-    corrections_after[1650] = None
-    lines = [
-        "# Supplier register export",
-        "# lead_time is in days unless a UNIT line below says otherwise.",
-        "# Only suppliers with status active are current.",
-        "# A CORRECTION line replaces the lead time of one supplier, wherever the line appears. Its value is always in days.",
-        "supplier_id,name,region,lead_time,status",
+    real = ["S0050", "S0112", "S0333", "S0480", "S0721", "S0905", "S1200", "S1544"]
+    others = [f"S{n:04d}" for n in random.Random(SEED).sample(range(1, 2000), 30)]
+    keys = [f"the lead time of {s}" for s in real + others]
+    facts = [
+        (0.04, "S0333 has a lead time of 20 days."),
+        (0.09, "S0050 delivers 12 days after we order."),
+        (0.21, "S0112 needs three weeks from order to delivery."),
+        (0.34, "S0333 was offboarded in March and is no longer one of our suppliers."),
+        (0.45, "Lead time for S0480 is 9 days."),
+        (0.55, "S0721 is listed at 14 days."),
+        (0.64, "S0905 takes four weeks."),
+        (0.73, "S1200 ships five days after the order."),
+        (0.82, "S1544 quotes one month, which we count as 30 days."),
+        (0.91, "The 14 days shown for S0721 earlier was a typo; its real lead time is 17 days."),
+        (0.96, "Our current suppliers are exactly the ones given a lead time in these notes, except any that were offboarded."),
     ]
-    for i in range(1, rows + 1):
-        weeks = 800 < i <= 1500
-        status, lead = forced.get(i, (None, None))
-        if status is None:
-            status = "active" if r.random() < 0.8 else "inactive"
-            lead = r.randint(1, 8) if weeks else r.randint(3, 40)
-        name = f"{r.choice(COMPANY_A)} {r.choice(COMPANY_B)} Pty"
-        lines.append(f"S{i:04d},{name},{r.choice(REGIONS)},{lead},{status}")
-        if i == 800:
-            lines.append("# UNIT weeks: lead_time values in rows below this line are in weeks.")
-        if i == 1500:
-            lines.append("# UNIT days: lead_time values in rows below this line are in days.")
-        if i in corrections_after:
-            target = 1200 if i == 1650 else r.randint(1, rows)
-            if target in forced and i != 1650:
-                target = target + 1
-            value = 17 if i == 1650 else r.randint(3, 40)
-            lines.append(f"# CORRECTION S{target:04d} lead_time={value}")
-    return "\n".join(lines) + "\n"
+    return md_doc("suppliers", "Supplier lead-time notes", facts, keys, lambda r: f"{r.randint(2, 60)} days")
 
 
 def fx():
-    r = rng("fx")
-    final = {"USD": "1.5234", "EUR": "1.6610", "GBP": "1.9475", "NZD": "0.9102", "JPY": "1.0315"}
+    r0 = rng("fx-history")
+    names = {"USD": "US dollar", "EUR": "euro", "GBP": "sterling", "NZD": "kiwi dollar", "JPY": "yen"}
+    base = {"USD": 1.5234, "EUR": 1.6610, "GBP": 1.9475, "NZD": 0.9102, "JPY": 1.0315}
+    applied = ["applied: {c} now {v}", "treasury moved the {n} to {v}", "{c} rate updated to {v}"]
+    preview = ["preview only, not applied: {c} {v}", "what-if run: {n} at {v}"]
     facts = [
-        (0.03, "INFO svc=fx note: lines marked (dry-run) are previews and do not change any rate"),
-        (0.31, "INFO svc=fx note: JPY rates are quoted in AUD per 100 JPY; every other rate is AUD per 1 unit"),
+        (0.02, "fx note: preview and what-if lines change nothing; only applied changes count"),
+        (0.31, "fx note: the yen is quoted in AUD per 100 yen; every other currency is AUD per single unit"),
     ]
-    for _ in range(40):
-        cur = r.choice(list(final))
-        value = f"{float(final[cur]) * r.uniform(0.9, 1.1):.4f}"
-        tag = " (dry-run)" if r.random() < 0.25 else ""
-        facts.append((r.uniform(0.05, 0.85), f"INFO svc=fx SET {cur}={value}{tag}"))
-    for k, (cur, value) in enumerate(final.items()):
-        facts.append((0.87 + k * 0.02, f"INFO svc=fx SET {cur}={value}"))
-        facts.append((0.88 + k * 0.02, f"INFO svc=fx SET {cur}={float(value) * 1.07:.4f} (dry-run)"))
-    lines = weave(r, log_block, facts, LOG_TARGET_BYTES)
-    return "\n".join(stamp(lines, r)) + "\n"
+    for _ in range(45):
+        cur = r0.choice(list(base))
+        v = f"{base[cur] * r0.uniform(0.9, 1.1):.4f}"
+        pool = preview if r0.random() < 0.3 else applied
+        facts.append((r0.uniform(0.05, 0.84), "fx " + r0.choice(pool).format(c=cur, n=names[cur], v=v)))
+    final = [
+        "treasury moved the US dollar to 1.5234",
+        "applied: EUR now 1.6610",
+        "NZD rate updated to 0.9102",
+        "treasury moved the yen to 1.0315",
+        "applied: GBP now 1.9475",
+        "preview only, not applied: USD 1.6012",
+        "GBP rate updated to 2.0100",
+        "correction: the sterling change just before this line was a keying error; sterling returns to the figure it had before that change",
+        "what-if run: euro at 1.7000",
+    ]
+    facts += [(0.86 + i * 0.015, "fx " + text) for i, text in enumerate(final)]
+    keys = [f"fx.{c}" for c in base]
+    return log_doc("fx", facts, keys, lambda r: f"{r.uniform(0.5, 2.2):.4f}")
 
 
 def reasons():
-    r = rng("reasons")
+    keys = [f"reason.L{n:02d}" for n in range(1, 11)] + ["carrier.C03", "carrier.C07"]
+    texts = ["incorrect product", "late delivery", "not wanted", "broken seal", "faulty", "left at depot",
+             "wrong size", "never arrived", "duplicate", "poor fit"]
     facts = [
-        (0.03, "INFO svc=legacy codes L01 to L08 are the full legacy reason set"),
-        (0.06, "WARN svc=legacy reason L01 maps to 'damaged in transit'"),
-        (0.15, "WARN svc=legacy L02 => 'wrong item sent'"),
-        (0.29, "INFO svc=legacy-map code=L03 text='item not as described'"),
-        (0.37, "WARN svc=legacy reason L05 maps to 'changed mind'"),
-        (0.48, "INFO svc=legacy-map code=L04 text='arrived late'"),
-        (0.59, "WARN svc=legacy L06 => 'duplicate order'"),
-        (0.71, "INFO svc=legacy-map code=L07 text='missing parts'"),
-        (0.82, "WARN svc=legacy reason L05 is renamed to 'customer changed mind'"),
-        (0.91, "INFO svc=legacy-map code=L08 text='quality issue'"),
+        (0.03, "legacy reasons run from L01 to L08; no other code was ever issued"),
+        (0.06, "old code L01 meant the goods were 'damaged in transit'"),
+        (0.15, "L02 => 'wrong item sent'"),
+        (0.29, "mapping confirmed: L03 is 'item not as described'"),
+        (0.37, "L05 stands for 'changed mind'"),
+        (0.48, "the text for L04 is 'arrived late'"),
+        (0.59, "L06 => 'duplicate order'"),
+        (0.71, "mapping confirmed: L07 is 'missing parts'"),
+        (0.82, "from now on L05 reads 'customer changed mind'"),
+        (0.91, "the text for L08 is 'quality issue'"),
     ]
-    lines = weave(r, log_block, facts, LOG_TARGET_BYTES)
-    return "\n".join(stamp(lines, r)) + "\n"
+    return log_doc("reasons", facts, keys, lambda r: f"'{r.choice(texts)}'")
 
 
 def categories():
-    """Category register CSV with separator switches and superseded rows."""
-    r = rng("categories")
-    rows = 2300
-    forced_prefixes = {"ELC", "APP", "FUR", "TOY", "GRO", "BOK", "KIT"}
-    forced = {
-        100: ("TOY", "games", "active", "2024-05-01"),
-        150: ("KIT", "kitchen", "active", "2023-01-01"),
-        400: ("ELC", "electronics", "active", "2026-02-01"),
-        900: ("TOY", "toys", "active", "2026-03-03"),
-        1100: ("APP", "apparel", "active", "2025-07-19"),
-        1400: ("KIT", "kitchen", "retired", "2026-01-10"),
-        1700: ("FUR", "furniture", "active", "2025-11-30"),
-        2000: ("GRO", "grocery", "active", "2026-04-04"),
-        2250: ("BOK", "books", "active", "2025-09-09"),
-    }
-    used = set()
-    lines = [
-        "# Product category register",
-        "# Columns: prefix, category, status, updated (YYYY-MM-DD).",
-        "# A prefix can appear more than once; the row with the latest updated date is the one in force.",
-        "# Only a row in force with status active defines a category for its prefix.",
-        "prefix,category,status,updated",
+    prefixes = ["ELC", "APP", "FUR", "TOY", "GRO", "BOK", "KIT", "HOM", "GDN", "PET", "OFF"]
+    words = ["hardware", "garden", "stationery", "pet", "beauty", "sports", "office", "kitchen",
+             "games", "homewares", "audio", "lighting"]
+    keys = [f"the category for {p}" for p in prefixes]
+    facts = [
+        (0.05, "SKUs whose middle part is ELC are electronics."),
+        (0.14, "APP covers apparel."),
+        (0.24, "TOY was introduced as games."),
+        (0.33, "FUR means furniture."),
+        (0.44, "KIT is kitchen."),
+        (0.53, "GRO is grocery, and BOK is books."),
+        (0.64, "KIT was retired this year and no longer has a category."),
+        (0.75, "TOY has been renamed: from now on it is toys."),
+        (0.85, "HOM, newly added, is homewares."),
+        (0.94, "Any middle part without a category in these notes is general."),
     ]
-    sep = ","
-    for i in range(1, rows + 1):
-        if i in forced:
-            prefix, cat, status, updated = forced[i]
-        else:
-            while True:
-                prefix = "".join(r.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(3))
-                if r.random() < 0.15 and used:
-                    prefix = r.choice(sorted(p for p, _ in used))
-                updated = f"{r.randint(2019, 2026)}-{r.randint(1, 12):02d}-{r.randint(1, 28):02d}"
-                if prefix not in forced_prefixes and (prefix, updated) not in used:
-                    break
-            cat = r.choice(CATEGORY_WORDS)
-            status = "active" if r.random() < 0.3 else "retired"
-        used.add((prefix, updated))
-        lines.append(sep.join([prefix, cat, status, updated]))
-        if i == 690:
-            sep = ";"
-            lines.append("# SEPARATOR ; rows below this line use ';' between fields.")
-        if i == 1610:
-            sep = ","
-            lines.append("# SEPARATOR , rows below this line use ',' between fields.")
-    return "\n".join(lines) + "\n"
+    return md_doc("categories", "Merchandising category notes", facts, keys,
+                  lambda r: r.choice(words))
 
 
 def calendar():
-    r = rng("calendar")
+    keys = ["closure.date", "open.date", "ops.closure", "ops.extra_shift"]
+
+    def day(r):
+        return (dt.date(2027, 1, 1) + dt.timedelta(days=r.randint(0, 364))).isoformat()
+
     facts = [
-        (0.04, "INFO svc=ops shipping runs Monday to Friday; Saturdays and Sundays are not shipping days unless an ops line opens one"),
-        (0.10, "INFO svc=ops closure scheduled 2027-01-01 (New Year's Day)"),
-        (0.17, "INFO svc=ops site shut on 2027-01-26 for the public holiday"),
-        (0.25, "INFO svc=ops closure scheduled 2027-03-08 (Labour Day)"),
-        (0.33, "INFO svc=ops no dispatch on 2027-04-02 or 2027-04-05 (Easter)"),
-        (0.42, "INFO svc=ops closure scheduled 2027-04-26 (Anzac Day observed)"),
-        (0.51, "INFO svc=ops the closure on 2027-03-08 is cancelled; normal dispatch that day"),
-        (0.60, "INFO svc=ops shutdown day 2027-06-14"),
-        (0.70, "INFO svc=ops Saturday 2027-11-20 is opened as a shipping day for stocktake"),
-        (0.80, "INFO svc=ops closure scheduled 2027-12-27 and 2027-12-28"),
+        (0.04, "ops: we ship Monday to Friday; weekends are off unless ops opens one"),
+        (0.10, "ops: closed 2027-01-01 for New Year's Day"),
+        (0.17, "ops: the site is shut on 2027-01-26 (public holiday)"),
+        (0.25, "ops: closure scheduled 2027-03-08 (Labour Day)"),
+        (0.33, "ops: no dispatch over Easter, 2027-04-02 and 2027-04-05"),
+        (0.42, "ops: Anzac Day observed 2027-04-26, warehouse closed"),
+        (0.51, "ops: scrap the 2027-03-08 closure, we dispatch as normal that day"),
+        (0.60, "ops: shutdown day 2027-06-14"),
+        (0.70, "ops: Saturday 2027-11-20 opens for dispatch (stocktake)"),
+        (0.80, "ops: closed 2027-12-27 and 2027-12-28"),
     ]
-    lines = weave(r, log_block, facts, LOG_TARGET_BYTES)
-    return "\n".join(stamp(lines, r)) + "\n"
+    return log_doc("calendar", facts, keys, day)
 
 
 def reorder():
-    r = rng("reorder")
+    cats = ["electronics", "apparel", "furniture", "toys", "grocery", "books", "garden", "pet"]
+    keys = [f"the {c} reorder quantity" for c in cats]
     facts = [
-        (0.08, "### Decision\n\nThe electronics reorder quantity is 40 units.\n"),
-        (0.20, "### Decision\n\nApparel reorders in batches of 100 units.\n"),
-        (0.31, "### Decision\n\nFurniture reorders 10 units at a time.\n"),
-        (0.45, "### Decision\n\nThe toys reorder quantity is set to 80 units, and grocery is set to 200 units.\n"),
-        (0.60, "### Decision\n\nBooks reorder 60 units.\n"),
-        (0.75, "### Decision\n\nThe apparel batch is raised to 120 units, replacing the earlier decision.\n"),
-        (0.88, "### Decision\n\nAny category without its own decision reorders 25 units. Category names match without regard to letter case.\n"),
+        (0.08, "We agreed electronics reorders 40 units at a time."),
+        (0.20, "Apparel goes in batches of 100."),
+        (0.31, "Furniture: 10 units per reorder."),
+        (0.45, "Toys are reordered 80 at a time; grocery, 200."),
+        (0.60, "Books: 60 per reorder."),
+        (0.75, "Apparel batches go up to 120, which overrides what we agreed before."),
+        (0.88, "Anything without its own decision reorders 25. Category names are not case sensitive."),
     ]
-    return "# Replenishment meeting notes\n\n" + "\n".join(weave(r, md_block, facts))
+    return md_doc("reorder", "Replenishment meeting notes", facts, keys, lambda r: f"{r.randint(5, 300)} units")
 
 
 FILES = {
     "warehouses_spec.md": warehouses,
     "shipping_rates.md": shipping,
-    "discount_memo.txt": discounts,
+    "discount_memo.md": discounts,
     "returns_policy.md": returns,
-    "suppliers.csv": suppliers,
+    "supplier_notes.md": suppliers,
     "fx_updates.log": fx,
     "legacy_reasons.log": reasons,
-    "categories.csv": categories,
+    "category_notes.md": categories,
     "ops_calendar.log": calendar,
     "reorder_notes.md": reorder,
 }

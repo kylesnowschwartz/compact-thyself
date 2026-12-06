@@ -2,8 +2,10 @@
 """Take a snapshot of a working copy each time the compaction log gains a line.
 
 Usage: python3 watch.py --log <compaction-log.jsonl> --workdir <dir> --out <snapshots.jsonl>
+                        [--stop-file <path>]
 
-Polls the log every 2 seconds until killed. Lines already in the log at start
+Creates --out at start. Polls the log every 2 seconds until killed or until
+the --stop-file path exists. Lines already in the log at start
 are skipped. Each new log line (kept as opaque JSON, or as a string when it is
 not valid JSON) produces one snapshot line in --out.
 """
@@ -49,11 +51,14 @@ def main(argv):
     parser.add_argument("--log", required=True)
     parser.add_argument("--workdir", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--stop-file")
     args = parser.parse_args(argv)
     workdir = os.path.abspath(args.workdir)
     offset = os.path.getsize(args.log) if os.path.exists(args.log) else 0
     pending = ""
+    open(args.out, "a", encoding="utf-8").close()
     while True:
+        stopping = bool(args.stop_file) and os.path.exists(args.stop_file)
         if os.path.exists(args.log):
             size = os.path.getsize(args.log)
             if size < offset:
@@ -71,6 +76,8 @@ def main(argv):
                             out.write(json.dumps(snap) + "\n")
                         print(f"snapshot: {snap['tickets_done']} done, clean={snap['tree_clean']}, "
                               f"tests={snap['visible_tests_pass']}", flush=True)
+        if stopping:
+            break
         time.sleep(POLL_SECONDS)
 
 

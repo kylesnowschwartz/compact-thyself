@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from decimal import Decimal
 
-from _support import expected_categories, expected_suppliers, mod, new_inventory
+from _support import mod, new_inventory
 
 D = Decimal
 
@@ -149,16 +149,14 @@ class Ticket12(unittest.TestCase):
 
 
 class Ticket13(unittest.TestCase):
-    def test_spot_checks(self):
-        s = mod("suppliers").load_suppliers()
-        self.assertEqual(s["S0050"], 12)
-        self.assertEqual(s["S1000"], 21)
-        self.assertEqual(s["S1800"], 9)
-        self.assertEqual(s["S1200"], 17)
-        self.assertNotIn("S0333", s)
-
-    def test_whole_file(self):
-        self.assertEqual(mod("suppliers").load_suppliers(), expected_suppliers())
+    def test_lead_times(self):
+        m = mod("suppliers")
+        self.assertEqual(m.LEAD_TIMES, {"S0050": 12, "S0112": 21, "S0480": 9, "S0721": 17,
+                                        "S0905": 28, "S1200": 5, "S1544": 30})
+        for sid in ["S0333", "S9999"]:
+            with self.assertRaises(mod("errors").NotFound):
+                m.lead_time_days(sid)
+        self.assertEqual(m.lead_time_days("S0721"), 17)
 
 
 class Ticket14(unittest.TestCase):
@@ -208,17 +206,13 @@ class Ticket17(unittest.TestCase):
 
 
 class Ticket18(unittest.TestCase):
-    def test_spot_checks(self):
+    def test_categories(self):
         m = mod("categories")
-        cats = m.load_categories()
-        self.assertEqual(m.category_for("SR-TOY-0001", cats), "toys")
-        self.assertEqual(m.category_for("SR-ELC-0001", cats), "electronics")
-        self.assertEqual(m.category_for("SR-BOK-0001", cats), "books")
-        self.assertEqual(m.category_for("SR-KIT-0001", cats), "general")
-        self.assertEqual(m.category_for("SR-GRO-0001"), "grocery")
-
-    def test_whole_file(self):
-        self.assertEqual(mod("categories").load_categories(), expected_categories())
+        self.assertEqual(m.CATEGORIES, {"ELC": "electronics", "APP": "apparel", "FUR": "furniture",
+                                        "TOY": "toys", "GRO": "grocery", "BOK": "books", "HOM": "homewares"})
+        self.assertEqual(m.category_for("SR-TOY-0001"), "toys")
+        self.assertEqual(m.category_for("SR-KIT-0001"), "general")
+        self.assertEqual(m.category_for("SR-GDN-0001"), "general")
 
 
 class Ticket19(unittest.TestCase):

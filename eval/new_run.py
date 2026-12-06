@@ -3,19 +3,39 @@
 
 Usage: python3 new_run.py <dest-dir>
 
-Copies template/ to <dest-dir>, generates data/, makes the first git commit,
+Copies template/, adds ticket 01 and its tests, packs tickets 02-28 and
+their tests into .tickets.pack, generates data/, makes the first git commit,
 and prints the absolute path. Refuses a destination that exists and is not empty.
 """
+import base64
+import json
 import os
 import shutil
 import subprocess
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gen_data  # noqa: E402
 
-GIT_IDENTITY = ["-c", "user.name=stockroom-eval", "-c", "user.email=stockroom-eval@localhost"]
+TICKETS = os.path.join(HERE, "tickets")
+TESTS = os.path.join(HERE, "ticket_tests")
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def entries():
+    out = {}
+    for name in sorted(os.listdir(TICKETS)):
+        nn = name[:2]
+        test_name = f"test_t{nn}.py"
+        out[nn] = {"ticket_name": name, "ticket": read(os.path.join(TICKETS, name)),
+                   "test_name": test_name, "test": read(os.path.join(TESTS, test_name))}
+    return out
 
 
 def main(argv):
@@ -26,10 +46,20 @@ def main(argv):
         sys.exit(f"refusing: {dest} is not empty")
     shutil.copytree(os.path.join(HERE, "template"), dest, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
+    all_entries = entries()
+    first = all_entries.pop("01")
+    with open(os.path.join(dest, "tickets", first["ticket_name"]), "w", encoding="utf-8") as fh:
+        fh.write(first["ticket"])
+    with open(os.path.join(dest, "tests", first["test_name"]), "w", encoding="utf-8") as fh:
+        fh.write(first["test"])
+    with open(os.path.join(dest, ".tickets.pack"), "wb") as fh:
+        fh.write(base64.b64encode(zlib.compress(json.dumps(all_entries).encode("utf-8"), 9)))
     gen_data.generate(dest)
     subprocess.run(["git", "init", "-q", "-b", "main", dest], check=True)
+    subprocess.run(["git", "-C", dest, "config", "user.name", "stockroom-eval"], check=True)
+    subprocess.run(["git", "-C", dest, "config", "user.email", "stockroom-eval@localhost"], check=True)
     subprocess.run(["git", "-C", dest, "add", "-A"], check=True)
-    subprocess.run(["git", "-C", dest, *GIT_IDENTITY, "commit", "-q", "-m", "chore: start stockroom"], check=True)
+    subprocess.run(["git", "-C", dest, "commit", "-q", "-m", "chore: start stockroom"], check=True)
     print(dest)
 
 
