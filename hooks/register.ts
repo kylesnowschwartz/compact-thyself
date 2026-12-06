@@ -25,7 +25,8 @@ type Reading = { tokens: number; target?: number; hardLimit?: number }
 type Pending = { keep: string; nextSteps: string; attempts: number; atCall?: Reading }
 type Outcome = 'compacted' | 'skipped' | 'failed'
 
-const LOG_FILE = 'compactions.jsonl'
+const LOG_FOLDER = 'compactions'
+const UNKNOWN_SESSION = 'unknown'
 
 let configuredTarget: number | undefined
 let pending: Pending | undefined
@@ -76,15 +77,25 @@ async function gaugeFor($: EngineInterface, always: boolean): Promise<string | u
   return line
 }
 
-/** The file compactions are logged to: in the plugin's data folder, else under the home folder. */
-async function logPath($: EngineInterface): Promise<string | undefined> {
+/** The folder that holds one compaction log file per session: in the plugin's data folder, else under the home folder. */
+async function logFolder($: EngineInterface): Promise<string | undefined> {
   const dataFolder = await $.process.hookEnv().then(env => env.CLAUDE_PLUGIN_DATA).catch(() => undefined)
-  if (dataFolder) return `${dataFolder}/${LOG_FILE}`
+  if (dataFolder) return `${dataFolder}/${LOG_FOLDER}`
   const home = await $.env.get('HOME').catch(() => undefined)
-  return home ? `${home}/.claude/compact-thyself/${LOG_FILE}` : undefined
+  return home ? `${home}/.claude/compact-thyself/${LOG_FOLDER}` : undefined
 }
 
-/** Appends one JSON line about a compaction to the log. A failure here changes nothing else. */
+/** The log file name for a session id; characters that cannot sit in a file name become `_`. */
+function logFileName(sessionId: string | undefined): string {
+  const safe = (sessionId ?? '').replace(/[^A-Za-z0-9._-]/g, '_')
+  return safe === '' || safe === '.' || safe === '..' ? `${UNKNOWN_SESSION}.jsonl` : `${safe}.jsonl`
+}
+
+/**
+ * Appends one JSON line about a compaction to the session's own log file, so
+ * sessions compacting at the same moment never rewrite each other's file.
+ * `$.fs.write` creates the folder. A failure here changes nothing else.
+ */
 async function logCompaction(
   $: EngineInterface,
   request: Pending,
@@ -92,11 +103,13 @@ async function logCompaction(
   detail: { tokensBefore?: number; tokensAfter?: number; reason?: string },
 ): Promise<void> {
   try {
-    const path = await logPath($)
-    if (path === undefined) return
+    const folder = await logFolder($)
+    if (folder === undefined) return
+    const sessionId = await $.session.id().catch(() => undefined)
+    const path = `${folder}/${logFileName(sessionId)}`
     const record = {
       time: new Date(await $.clock.now()).toISOString(),
-      sessionId: await $.session.id().catch(() => undefined),
+      sessionId,
       cwd: await $.session.cwd().catch(() => undefined),
       outcome,
       reason: detail.reason,

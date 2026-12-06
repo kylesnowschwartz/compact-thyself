@@ -110,7 +110,7 @@ test('a compaction is logged with the reading at the call', async ($, on) => {
 
   expect(written.length).toBe(1)
   const [write] = written
-  expect(write?.path).toBe('/data/compactions.jsonl')
+  expect(write?.path).toBe('/data/compactions/s1.jsonl')
   const [earlier, added] = (write?.text ?? '').split('\n')
   expect(earlier).toBe('earlier')
   expect(JSON.parse(added ?? '')).toEqual({

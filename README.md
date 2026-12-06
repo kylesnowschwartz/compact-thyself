@@ -50,8 +50,10 @@ To update, run `claude plugin update compact-thyself@compact-thyself` in a shell
 
 ## Compaction log
 
-Each compaction the plugin runs adds one JSON line to `compactions.jsonl` in the plugin's data
-folder (`~/.claude/plugins/data/`, in the folder named for this plugin): the time, session,
+Each compaction the plugin runs adds one JSON line to `compactions/<session id>.jsonl` in the
+plugin's data folder (`~/.claude/plugins/data/`, in the folder named for this plugin); a session
+with no known id uses `unknown.jsonl`. Each session has its own file, so sessions that compact at
+the same moment do not overwrite each other's lines. A line holds the time, session,
 folder, outcome, the context size when Claude called the tool, the target, the hard limit, and
 the size before and after.
 

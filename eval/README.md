@@ -14,7 +14,7 @@ Prerequisites: Python 3 and git. Nothing else is installed.
 | `gen_long.py` | Writes the four files under `data/consignments/` for ticket 29, about 72 KB each, and holds its expected table |
 | `hidden_tests/` | Tests the model never sees. Class `TicketNN` checks ticket NN; class `FactFn_<name>` checks early fact Fn |
 | `new_run.py` | Creates a fresh working copy |
-| `watch.py` | Snapshots the working copy for each new line in the plugin's compaction log |
+| `watch.py` | Snapshots the working copy for each new line in the plugin's compaction log files |
 | `score.py` | Runs the hidden tests and prints one JSON report |
 | `reference/` | A complete solution, used only to prove the fixture |
 
@@ -58,10 +58,10 @@ Prerequisites: Python 3 and git. Nothing else is installed.
    python3 eval/new_run.py ~/eval-runs/run-01
    ```
 
-2. In a second terminal, start the watcher, with `--log` set to the compaction log the plugin writes:
+2. In a second terminal, start the watcher, with `--log` set to the plugin's `compactions` folder (or to one `.jsonl` file in it):
 
    ```sh
-   python3 eval/watch.py --log <compaction-log.jsonl> \
+   python3 eval/watch.py --log <plugin-data-folder>/compactions \
      --workdir ~/eval-runs/run-01 --out ~/eval-runs/run-01.snapshots.jsonl \
      --stop-file ~/eval-runs/run-01.stop
    ```
@@ -83,6 +83,6 @@ Prerequisites: Python 3 and git. Nothing else is installed.
      --snapshots ~/eval-runs/run-01.snapshots.jsonl
    ```
 
-- The watcher creates the snapshot file at start, skips lines already in the log, and polls every 2 seconds. A snapshot records the log line, the time, `git status --porcelain`, tickets in `tickets/done/`, the last commit hash and time, and whether the visible tests of finished tickets pass.
+- The watcher creates the snapshot file at start, skips lines already in the log, and polls every 2 seconds. With a folder, every `*.jsonl` file in it is polled, including files that appear later, and each new line in any file counts. By default `--cwd-filter` is on: a line whose `cwd` differs from `--workdir` is skipped; `--no-cwd-filter` turns it off. A snapshot records the log line, the time, `git status --porcelain`, tickets in `tickets/done/`, the last commit hash and time, and whether the visible tests of finished tickets pass.
 - The report gives tickets passed out of 30, early facts kept out of 8, failures for each, tickets moved to done, the commit count, and for each compaction: tickets done, tree clean, tests passing.
 - To prove the fixture, run `reference/apply.py <workdir>` on a fresh copy; it works through `next.py`, and `score.py` then reports 30 of 30 and 8 of 8.
