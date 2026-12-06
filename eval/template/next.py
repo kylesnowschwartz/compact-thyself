@@ -16,7 +16,7 @@ import sys
 import zlib
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-TOTAL = 28
+TOTAL = 30
 
 
 def refuse(reason):

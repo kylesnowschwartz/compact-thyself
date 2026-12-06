@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TICKETS = 28
+TICKETS = 30
 FACTS = 8
 
 

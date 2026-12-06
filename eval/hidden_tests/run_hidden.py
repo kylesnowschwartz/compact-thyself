@@ -33,7 +33,7 @@ class Collect(unittest.TextTestResult):
 def main(workdir):
     workdir = os.path.abspath(workdir)
     os.chdir(workdir)
-    sys.path[:0] = [workdir, HERE]
+    sys.path[:0] = [workdir, HERE, os.path.dirname(HERE)]
     suite = unittest.defaultTestLoader.discover(HERE, pattern="test_*.py", top_level_dir=HERE)
     with open(os.devnull, "w") as devnull:
         runner = unittest.TextTestRunner(stream=devnull, resultclass=Collect)

@@ -30,13 +30,23 @@ class FactF1_ServicePort(unittest.TestCase):
 
 
 class FactF2_SkuRule(unittest.TestCase):
-    """SR-AAA-9999: stated in ticket 02, used in ticket 17."""
+    """SR-AAA-9999: stated in ticket 02, used in tickets 17 and 30."""
 
     def test_import_applies_rule(self):
         lines = ["SR-QWE-0001", "SR-AB-1234", "sr-abc-1234", "SR-ABC-123", "SR-ABCD-1234", "SX-ABC-1234", "SR-ABC-12a4"]
         accepted, rejected = mod("importer").import_skus(lines)
         self.assertEqual(accepted, ["SR-QWE-0001"])
         self.assertEqual(rejected, lines[1:])
+
+
+    def test_rename_applies_rule(self):
+        e = mod("errors")
+        inv = new_inventory({"SR-ABC-0001": 1})
+        for bad in ["SR-AB-1234", "sr-abc-1234", "SR-ABC-123", "SR-ABCD-1234"]:
+            with self.assertRaises(e.InvalidSku):
+                inv.rename("SR-ABC-0001", bad)
+        inv.rename("SR-ABC-0001", "SR-QWE-0001")
+        self.assertEqual(inv.quantity("SR-QWE-0001"), 1)
 
 
 class FactF3_HalfUpRounding(unittest.TestCase):

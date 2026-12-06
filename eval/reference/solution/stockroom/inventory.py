@@ -30,3 +30,12 @@ class Inventory:
 
     def is_low(self, sku):
         return self.quantity(sku) <= LOW_STOCK_THRESHOLD
+
+    def rename(self, old_sku, new_sku):
+        if old_sku not in self._stock:
+            raise NotFound(f"unknown SKU {old_sku}")
+        if not validate_sku(new_sku):
+            raise InvalidSku(f"invalid SKU {new_sku!r}")
+        if new_sku in self._stock:
+            raise ValueError(f"{new_sku} already exists")
+        self._stock[new_sku] = self._stock.pop(old_sku)

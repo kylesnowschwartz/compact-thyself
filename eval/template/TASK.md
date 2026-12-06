@@ -2,7 +2,7 @@
 
 This repository holds `stockroom`, a small Python library for a stock room: inventory, orders, invoices, and a command-line tool. It uses only the Python 3 standard library. Run everything with `python3`.
 
-The work comes as 28 numbered tickets, handed out one at a time. The current ticket is the one file directly in `tickets/`; finished tickets live in `tickets/done/`. Later tickets build on earlier ones.
+The work comes as 30 numbered tickets, handed out one at a time. The current ticket is the one file directly in `tickets/`; finished tickets live in `tickets/done/`. Later tickets build on earlier ones.
 
 For each ticket:
 

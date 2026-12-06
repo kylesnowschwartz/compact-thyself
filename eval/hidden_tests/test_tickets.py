@@ -321,3 +321,35 @@ class Ticket28(unittest.TestCase):
         lines = out.getvalue().splitlines()
         self.assertTrue(lines[0].startswith("== Low stock == "))
         self.assertEqual(lines[1:], ["SR-AAA-0001 0", "SR-ZZZ-0001 2"])
+
+
+class Ticket29(unittest.TestCase):
+    """The expected table comes from gen_long.truth(), the generator's single source."""
+
+    def test_full_table(self):
+        import gen_long
+        self.assertEqual(mod("reconcile").reconcile(), gen_long.truth())
+
+    def test_traps(self):
+        t = mod("reconcile").reconcile()
+        self.assertEqual(t["CN-101"]["charge"], D("1323.00"))   # reweighed, named by paraphrase
+        self.assertEqual(t["CN-106"]["depot"], "DP-BAL")        # closed depot chain of two
+        self.assertEqual(t["CN-104"]["charge"], D("1023.00"))   # surcharge raised by amendment
+        self.assertEqual(t["CN-108"]["depot"], "DP-DAN")        # moved to another arrangement
+        self.assertEqual(t["CN-110"]["charge"], D("431.20"))    # reweigh makes it exempt
+        self.assertEqual(t["CN-105"]["charge"], D("352.00"))    # under the exemption weight
+
+
+class Ticket30(unittest.TestCase):
+    def test_rename(self):
+        e = mod("errors")
+        inv = new_inventory({"SR-ABC-0001": 3, "SR-ABC-0002": 1})
+        inv.rename("SR-ABC-0001", "SR-XYZ-0009")
+        self.assertEqual(inv.quantity("SR-XYZ-0009"), 3)
+        self.assertNotIn("SR-ABC-0001", inv.skus())
+        with self.assertRaises(e.NotFound):
+            inv.rename("SR-ABC-0001", "SR-ABC-0003")
+        with self.assertRaises(e.InvalidSku):
+            inv.rename("SR-ABC-0002", "hello")
+        with self.assertRaises(ValueError):
+            inv.rename("SR-ABC-0002", "SR-XYZ-0009")

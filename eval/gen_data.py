@@ -18,6 +18,9 @@ import os
 import random
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_long  # noqa: E402
+
 SEED = 20261206
 TARGET_BYTES = 80_000
 LOG_TARGET_BYTES = 60_000  # timestamps added after weaving bring logs to about 80 KB
@@ -353,10 +356,12 @@ FILES = {
 
 def generate(dest):
     data_dir = os.path.join(dest, "data")
-    os.makedirs(data_dir, exist_ok=True)
-    for name, build in FILES.items():
+    os.makedirs(os.path.join(data_dir, "consignments"), exist_ok=True)
+    outputs = {name: build() for name, build in FILES.items()}
+    outputs.update({f"consignments/{n}": t for n, t in gen_long.build_all().items()})
+    for name, text in outputs.items():
         with open(os.path.join(data_dir, name), "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(build())
+            fh.write(text)
 
 
 if __name__ == "__main__":
