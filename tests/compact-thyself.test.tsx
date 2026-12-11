@@ -217,3 +217,27 @@ test('aborting the turn drops the request', async ($, on) => {
   await $.session.state({ status: 'idle' })
   expect(tries).toBe(0)
 })
+
+const ROW = { plugin: 'compact-thyself', surface: 'terminal', component: 'ToolUse', requestId: 'call-1' } as const
+const CALL = { tool_use_id: 'call-1', isRunning: false, isErrored: false, isInterrupted: false }
+
+test('the call row shows keep and next_steps as plain text under their labels', async $ => {
+  const keep = 'Goal: do the tickets.\n\nFiles: `__pycache__/` and *flags stay as written.'
+  const ui = await $.ui.mount({ ...ROW, props: { ...CALL, tool: TOOL, input: { keep, next_steps: 'Do ticket 2.' } } })
+
+  expect((await ui.find({ type: 'Text', text: /^compact_thyself$/ }))?.text).toBe('compact_thyself')
+  expect((await ui.find({ type: 'Text', text: /Goal/ }))?.text).toBe(keep)
+  expect((await ui.find({ type: 'Text', text: /ticket 2/ }))?.text).toBe('Do ticket 2.')
+  await ui.unmount()
+})
+
+test('the row of any other tool is left to Claude Code', async ($, on) => {
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  const ui = await $.ui.mount({ ...ROW, props: { ...CALL, tool: 'Bash', input: { command: 'ls' } } })
+
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
+  await ui.unmount()
+})

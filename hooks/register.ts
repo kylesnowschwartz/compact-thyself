@@ -1,5 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { gaugeLine, isGaugeDue, targetTokens } from './gauge'
+import { drawCallRow } from './row'
 
 const TOOL_NAME = 'compact_thyself'
 const FULL_NAME = 'mcp__compact-thyself__compact_thyself'
@@ -197,6 +198,8 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) =>
     next.called ? next(e) : { deny: 'compact-thyself failed to queue the compaction.' },
   )
+
+  drawCallRow(on, FULL_NAME, TOOL_NAME)
 
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
