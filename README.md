@@ -29,14 +29,17 @@ Use it with the most capable models. Smaller models do better with automatic com
 
 ## Install
 
-In a Claude Code session, with the path to this folder:
+In a Claude Code session:
 
 ```
-/plugin marketplace add /path/to/compact-thyself
+/plugin marketplace add kylesnowschwartz/compact-thyself
 /plugin install compact-thyself@compact-thyself
 ```
 
-To update, run `claude plugin update compact-thyself@compact-thyself` in a shell.
+Then run `/reload-plugins`, or start a new session. To update, run
+`claude plugin update compact-thyself@compact-thyself` in a shell.
+
+To install from a local clone, give the clone's path to `/plugin marketplace add` instead.
 
 ## Settings
 
@@ -64,6 +67,12 @@ the size before and after.
 - The hard limit is read once per model window size, from a local estimate with no extra
   requests.
 - A queued request is lost if the plugin reloads before the compaction starts.
+
+## Development
+
+- `claude plugin test .` runs the plugin tests in `tests/`.
+- `eval/` holds a long-run evaluation project; `eval/README.md` explains how to run and score it.
+- `baseline/` measures past compactions from stored transcripts; see `baseline/README.md`.
 
 ## License
 
