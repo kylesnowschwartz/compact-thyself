@@ -1,6 +1,6 @@
 {
   "name": "compact-thyself",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Shows Claude its context use against a target and lets it compact the conversation itself, then carry on",
   "author": {
     "name": "Kyle Snow Schwartz"
