@@ -5,7 +5,7 @@ is against a target, compacts at the end of a unit of work, and then carries on 
 
 Use it with the most capable models. Smaller models do better with automatic compaction alone.
 
-![Claude calls compact_thyself, the conversation compacts, and Claude carries on with its next step](docs/demo.png)
+![Claude finishes ticket 1, calls compact_thyself with what to keep and its next steps, the conversation compacts, the next steps arrive as a prompt, and Claude finishes ticket 2](docs/demo.png)
 
 ## Install
 
