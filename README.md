@@ -5,7 +5,7 @@ is against a target, compacts at the end of a unit of work, and then carries on 
 
 Use it with the most capable models. Smaller models do better with automatic compaction alone.
 
-![Claude calls compact_thyself, the conversation compacts, and Claude carries on with its next step](docs/demo.png)
+![Context size over three hours of one session: it climbs toward the 400k target, Claude compacts it to about 120k at the end of a unit of work, and this happens twice, far below the 967k hard limit](docs/self-compaction.png)
 
 ## Install
 
