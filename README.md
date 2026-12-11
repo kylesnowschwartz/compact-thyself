@@ -24,8 +24,9 @@ Use it with the most capable models. Smaller models do better with automatic com
 
 ## Settings
 
-- **Target:** the plugin's `target_tokens` option in `/plugin`. The default, `0`, means 40% of
-  the model window.
+- **Target:** the context size where Claude should compact. Unless you set one, it is 40% of the
+  model window: 400,000 tokens for a window of 1,000,000 tokens. To set one, give the plugin's
+  `target_tokens` option in `/plugin` a token count, for example `300000`. `0` means no setting.
 - **Hard limit:** Claude Code's own automatic compaction point (**Auto-compact** in `/config`).
   Keep it on, well above the target, as a backstop.
 

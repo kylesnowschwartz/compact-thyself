@@ -1,6 +1,6 @@
 {
   "name": "compact-thyself",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Shows Claude its context use against a target and lets it compact the conversation itself, then carry on",
   "author": {
     "name": "Kyle Snow Schwartz"
@@ -10,7 +10,7 @@
     "target_tokens": {
       "type": "number",
       "title": "Target (tokens)",
-      "description": "The context size, in tokens, where Claude should compact at the next end of a unit of work. 0: 40% of the model window.",
+      "description": "The context size, in tokens, where Claude should compact at the next end of a unit of work, for example 300000. Leave it at 0 to use 40% of the model window.",
       "default": 0
     }
   },
