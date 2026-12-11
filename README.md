@@ -5,7 +5,9 @@ is against a target, compacts at the end of a unit of work, and then carries on 
 
 Use it with the most capable models. Smaller models do better with automatic compaction alone.
 
-![Claude finishes ticket 1, calls compact_thyself with what to keep and its next steps, the conversation compacts, the next steps arrive as a prompt, and Claude finishes ticket 2](docs/demo.png)
+![Claude fixes the typos in one file, sees that its context is past the target, calls compact_thyself with what to keep and its next steps, the conversation compacts, the next steps arrive as a prompt, and Claude fixes the second file](docs/demo.gif)
+
+The recording plays faster than real time, with the target set to 40,000 tokens so that a small task reaches it.
 
 ## Install
 

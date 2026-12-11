@@ -241,3 +241,11 @@ test('the row of any other tool is left to Claude Code', async ($, on) => {
   expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
   await ui.unmount()
 })
+
+test('the call row shows only the tool name while the call has no text yet', async $ => {
+  const ui = await $.ui.mount({ ...ROW, props: { ...CALL, isRunning: true, tool: TOOL, input: {} } })
+
+  expect((await ui.find({ type: 'Text', text: /^compact_thyself$/ }))?.text).toBe('compact_thyself')
+  expect(await ui.find({ type: 'Text', text: /^keep$/ })).toBeUndefined()
+  await ui.unmount()
+})
