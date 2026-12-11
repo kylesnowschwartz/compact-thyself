@@ -5,6 +5,8 @@ is against a target, compacts at the end of a unit of work, and then carries on 
 
 Use it with the most capable models. Smaller models do better with automatic compaction alone.
 
+![Claude calls compact_thyself, the conversation compacts, and Claude carries on with its next step](docs/demo.png)
+
 ## Install
 
 ```
