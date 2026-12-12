@@ -20,7 +20,7 @@ You decide when to compact:
 keep: what the summary must preserve (goal, decisions, file paths, open problems, exact identifiers).
 next_steps: a self-contained prompt you will receive after compaction. Write it for a reader who has only the summary: what to do next and how to check it.
 
-This call ends your current turn, so make it your last action. The compaction and the follow-up prompt start right after.`
+This call ends your current turn. Send it alone, in a message with no other tool calls, after you have read the results of your earlier calls. The compaction and the follow-up prompt start right after.`
 
 type Reading = { tokens: number; target?: number; hardLimit?: number }
 type Pending = { keep: string; nextSteps: string; attempts: number; atCall?: Reading }
