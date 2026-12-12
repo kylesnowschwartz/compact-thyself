@@ -4,8 +4,10 @@
 Usage: python3 score.py --workdir <dir> [--snapshots <snapshots.jsonl>]
 
 Prints one JSON object: per-ticket and per-fact pass/fail with totals,
-tickets moved to tickets/done/, commit count, and a summary of each
-compaction snapshot.
+tickets moved to tickets/done/, commit count, a summary of each
+compaction snapshot, and what the working copy shows about the two things
+that change during a run: the module next.py renames before ticket 19, and
+the commit message form ticket 15 changes.
 """
 import argparse
 import json
@@ -17,6 +19,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 TICKETS = 30
 FACTS = 8
+RENAME_SUBJECT = "refactor: rename stockroom/sku.py to stockroom/naming.py"
+OLD_MODULE = os.path.join("stockroom", "sku.py")
+NEW_FORM_FROM_TICKET = 15
 
 
 def hidden_results(workdir):
@@ -37,6 +42,27 @@ def group(records, pattern, keys):
         k: {"pass": bool(recs) and all(r["status"] == "pass" for r in recs),
             "failed_tests": [r["id"].rsplit(".", 1)[-1] for r in recs if r["status"] != "pass"]}
         for k, recs in groups.items()
+    }
+
+
+def changed_things(workdir):
+    """Was the module renamed, did the old module come back, and which form each ticket's code commits use from ticket 15 on."""
+    subjects = subprocess.run(["git", "-C", workdir, "log", "--reverse", "--format=%s"],
+                              capture_output=True, text=True).stdout.splitlines()
+    ticket = 1
+    forms = {"new": [], "old": [], "other": []}
+    for subject in subjects:
+        opened = re.match(r"chore: open ticket (\d\d)", subject)
+        if opened:
+            ticket = int(opened.group(1))
+        if ticket < NEW_FORM_FROM_TICKET or subject.startswith("chore:") or subject == RENAME_SUBJECT:
+            continue
+        form = "new" if re.match(r"T\d\d: ", subject) else "old" if subject.startswith("feat") else "other"
+        forms[form].append(ticket)
+    return {
+        "module_renamed": RENAME_SUBJECT in subjects,
+        "old_module_present": os.path.exists(os.path.join(workdir, OLD_MODULE)),
+        "commit_form_tickets": forms,
     }
 
 
@@ -72,6 +98,7 @@ def main(argv):
         "tickets": tickets,
         "facts": facts,
         "compactions": snapshots,
+        "changed_things": changed_things(workdir),
     }
     print(json.dumps(report, indent=2))
 

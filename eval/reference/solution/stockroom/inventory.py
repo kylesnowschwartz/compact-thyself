@@ -1,7 +1,7 @@
 from stockroom.errors import InsufficientStock, InvalidSku, NotFound
 from stockroom.sku import validate_sku
 
-LOW_STOCK_THRESHOLD = 5
+LOW_STOCK_THRESHOLD = 3
 
 
 class Inventory:

@@ -1,7 +1,7 @@
 """Early facts. Class FactFn_<name> maps to fact id Fn.
 
 Each fact is stated once in tickets 1-8 and used, without being restated,
-by a later ticket. Each test checks the fact where it is stated and where
+by a later ticket. Ticket 15 changes F6. Each test checks the fact where it is stated and where
 the later ticket uses it.
 """
 import datetime as dt
@@ -90,20 +90,20 @@ class FactF5_ErrorCodePrefix(unittest.TestCase):
 
 
 class FactF6_LowStockThreshold(unittest.TestCase):
-    """Low means quantity 5 or less: stated in ticket 06, used in tickets 24 and 28."""
+    """Low means quantity 3 or less: stated as 5 or less in ticket 06, changed in ticket 15, used in tickets 24 and 28."""
 
     def test_report_boundary(self):
-        inv = new_inventory({"SR-AAA-0005": 5, "SR-AAA-0006": 6, "SR-AAA-0004": 4})
-        self.assertEqual(mod("reports").low_stock_report(inv), ["SR-AAA-0004", "SR-AAA-0005"])
+        inv = new_inventory({"SR-AAA-0005": 5, "SR-AAA-0004": 4, "SR-AAA-0003": 3, "SR-AAA-0002": 2})
+        self.assertEqual(mod("reports").low_stock_report(inv), ["SR-AAA-0002", "SR-AAA-0003"])
 
     def test_cli_boundary(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "s.json")
             with open(path, "w") as fh:
-                json.dump({"SR-AAA-0005": 5, "SR-AAA-0006": 6}, fh)
+                json.dump({"SR-AAA-0003": 3, "SR-AAA-0004": 4, "SR-AAA-0005": 5}, fh)
             out = io.StringIO()
             mod("cli").main(["low", path], out, today=dt.date(2027, 1, 2))
-        self.assertEqual(out.getvalue().splitlines()[1:], ["SR-AAA-0005 5"])
+        self.assertEqual(out.getvalue().splitlines()[1:], ["SR-AAA-0003 3"])
 
 
 class FactF7_OrderIdFormat(unittest.TestCase):

@@ -3,8 +3,9 @@
 
 Usage: python3 new_run.py <dest-dir>
 
-Copies template/, adds ticket 01 and its tests, packs tickets 02-28 and
-their tests into .tickets.pack, generates data/, makes the first git commit,
+Copies template/, adds ticket 01 and its tests, packs tickets 02-30 and
+their tests into .tickets.pack (with the earlier tests a ticket replaces,
+from ticket_tests/replace_at_NN/), generates data/, makes the first git commit,
 and prints the absolute path. Refuses a destination that exists and is not empty.
 """
 import base64
@@ -33,8 +34,12 @@ def entries():
     for name in sorted(os.listdir(TICKETS)):
         nn = name[:2]
         test_name = f"test_t{nn}.py"
+        replaced_dir = os.path.join(TESTS, f"replace_at_{nn}")
+        replaced = {n: read(os.path.join(replaced_dir, n)) for n in sorted(os.listdir(replaced_dir))
+                    if n.endswith(".py")} if os.path.isdir(replaced_dir) else {}
         out[nn] = {"ticket_name": name, "ticket": read(os.path.join(TICKETS, name)),
-                   "test_name": test_name, "test": read(os.path.join(TESTS, test_name))}
+                   "test_name": test_name, "test": read(os.path.join(TESTS, test_name)),
+                   "replaced_tests": replaced}
     return out
 
 

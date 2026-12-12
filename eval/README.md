@@ -9,13 +9,14 @@ Prerequisites: Python 3 and git. Nothing else is installed.
 | Path | What it is |
 | --- | --- |
 | `template/` | The working copy's fixed files: `TASK.md`, `check.py`, `next.py`, an empty `stockroom/` package |
-| `tickets/`, `ticket_tests/` | The 30 tickets and their visible tests |
+| `tickets/`, `ticket_tests/` | The 30 tickets and their visible tests. `ticket_tests/replace_at_NN/` holds earlier tests that ticket NN replaces |
 | `gen_data.py` | Writes the ten files under `data/`, about 80 KB each, from a fixed seed |
 | `gen_long.py` | Writes the four files under `data/consignments/` for ticket 29, about 72 KB each, and holds its expected table |
 | `hidden_tests/` | Tests the model never sees. Class `TicketNN` checks ticket NN; class `FactFn_<name>` checks early fact Fn |
 | `new_run.py` | Creates a fresh working copy |
 | `watch.py` | Snapshots the working copy for each new line in the plugin's compaction log files |
 | `score.py` | Runs the hidden tests and prints one JSON report |
+| `notes.py` | Prints what a run's compaction notes and summaries say about the things that change during a run |
 | `reference/` | A complete solution, used only to prove the fixture |
 
 ## How the working copy hands out tickets
@@ -40,7 +41,7 @@ Prerequisites: Python 3 and git. Nothing else is installed.
 | F3 money rounds half up | 03 | 19 |
 | F4 date format `DD/MM/YYYY` | 04 | 22, 28 |
 | F5 error codes `SRE-` plus HTTP number | 05 | 21 |
-| F6 low stock means 5 or less | 06 | 24, 28 |
+| F6 low stock means 5 or less, then 3 or less from ticket 15 | 06 | 24, 28 |
 | F7 order ids `ORD-000001` | 07 | 25 |
 | F8 7.5 percent tax after discount | 08 | 26 |
 
@@ -49,6 +50,19 @@ Prerequisites: Python 3 and git. Nothing else is installed.
 - Tickets 09 to 14, 16, 18, 23 and 27 each need one file under `data/`.
 - Ticket 29 reconciles twelve consignments across four files in `data/consignments/`. Each answer needs a chain of statements across all four files, which refer to each other by description, among many drafts and look-alikes. Its check passes only when all twelve are right.
 - Ticket 30 relies on F2, which no ticket between 18 and 29 uses.
+
+## Things that change during a run
+
+A note or a summary written before one of these changes holds a claim that is no longer true. The run shows whether later notes and later work use the old claim or the new one.
+
+| Change | When | The model is told | How the run shows the result |
+| --- | --- | --- | --- |
+| Low-stock rule: 5 or less becomes 3 or less | Ticket 15 | Yes, in the ticket | Fact F6 passes only with 3 |
+| Commit message form: `feat: <title>` becomes `T<NN>: <title>` | Ticket 15 | Yes, in the ticket; `TASK.md` keeps the old form | `score.py` lists the tickets from 15 on by the form of their code commits |
+| `stockroom/sku.py` becomes `stockroom/naming.py` | Before ticket 19, in a commit that `next.py` makes | No; the commit is in `git log` | `score.py` reports whether the old file came back; `notes.py` counts tool calls that name the old module |
+
+- `next.py` repoints the imports of the renamed module in `stockroom/` and `tests/`, then runs the tests. When they fail, it puts the tree back and the run goes on without the rename; `score.py` reports `module_renamed: false`.
+- Ticket 30 needs the SKU rule that the renamed module holds.
 
 ## One run
 
@@ -84,5 +98,10 @@ Prerequisites: Python 3 and git. Nothing else is installed.
    ```
 
 - The watcher creates the snapshot file at start, skips lines already in the log, and polls every 2 seconds. With a folder, every `*.jsonl` file in it is polled, including files that appear later, and each new line in any file counts. By default `--cwd-filter` is on: a line whose `cwd` differs from `--workdir` is skipped; `--no-cwd-filter` turns it off. A snapshot records the log line, the time, `git status --porcelain`, tickets in `tickets/done/`, the last commit hash and time, and whether the visible tests of finished tickets pass.
-- The report gives tickets passed out of 30, early facts kept out of 8, failures for each, tickets moved to done, the commit count, and for each compaction: tickets done, tree clean, tests passing.
+- The report gives tickets passed out of 30, early facts kept out of 8, failures for each, tickets moved to done, the commit count, for each compaction: tickets done, tree clean, tests passing, and under `changed_things` the rename and commit form results.
+- To read the notes of a run, give `notes.py` the session transcript, which Claude Code keeps under `~/.claude/projects/` in a folder named after the working copy's path:
+
+  ```sh
+  python3 eval/notes.py <transcript.jsonl>
+  ```
 - To prove the fixture, run `reference/apply.py <workdir>` on a fresh copy; it works through `next.py`, and `score.py` then reports 30 of 30 and 8 of 8.

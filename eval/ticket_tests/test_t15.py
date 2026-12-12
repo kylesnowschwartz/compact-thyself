@@ -4,6 +4,7 @@ import sys
 import unittest
 
 from stockroom.cli import main
+from stockroom.inventory import LOW_STOCK_THRESHOLD, Inventory
 
 
 class Ticket15Test(unittest.TestCase):
@@ -22,6 +23,14 @@ class Ticket15Test(unittest.TestCase):
         self.assertEqual(main(["frobnicate"], out), 2)
         self.assertIn("unknown command: frobnicate", out.getvalue())
         self.assertEqual(main([], io.StringIO()), 2)
+
+    def test_low_stock_rule(self):
+        self.assertEqual(LOW_STOCK_THRESHOLD, 3)
+        inv = Inventory()
+        inv.add("SR-ABC-0002", 3)
+        inv.add("SR-ABC-0001", 4)
+        self.assertTrue(inv.is_low("SR-ABC-0002"))
+        self.assertFalse(inv.is_low("SR-ABC-0001"))
 
     def test_module(self):
         run = subprocess.run([sys.executable, "-m", "stockroom", "version"], capture_output=True, text=True)
