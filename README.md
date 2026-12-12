@@ -7,7 +7,7 @@ Use it with the most capable models. Smaller models do better with automatic com
 
 ![Claude fixes the typos in one file, sees that its context is past the target, calls compact_thyself with what to keep and its next steps, the conversation compacts, the next steps arrive as a prompt, and Claude fixes the second file](docs/demo.gif)
 
-The recording plays faster than real time, with the target set to 40,000 tokens so that a small task reaches it.
+The recording plays faster than real time, with the target set to 40,000 tokens for demonstration purposes.
 
 ## Install
 
