@@ -20,11 +20,16 @@ You decide when to compact:
 keep: what the summary must preserve (goal, decisions, file paths, open problems, exact identifiers).
 next_steps: a self-contained prompt you will receive after compaction. Write it for a reader who has only the summary: what to do next and how to check it.
 
-This call ends your current turn. Send it alone, in a message with no other tool calls, after you have read the results of your earlier calls. The compaction and the follow-up prompt start right after.`
+This call ends your current turn. Send it alone, in a message with no other tool calls, after you have read the results of your earlier calls. The compaction and the follow-up prompt start right after.
+
+A message that is already waiting, such as a background task's report, starts a new turn before the compaction can run. The compaction is then cancelled and you are told so. Handle the message, then call this tool again.`
+
+const CANCELLED_NOTE =
+  '[compact-thyself] The compaction you asked for did not run, because this message started a new turn first. Your context is as it was. Handle this message, then call compact_thyself again, with keep and next_steps written for the state at that time.'
 
 type Reading = { tokens: number; target?: number; hardLimit?: number }
 type Pending = { keep: string; nextSteps: string; attempts: number; atCall?: Reading }
-type Outcome = 'compacted' | 'skipped' | 'failed'
+type Outcome = 'compacted' | 'skipped' | 'failed' | 'cancelled'
 
 const LOG_FOLDER = 'compactions'
 const UNKNOWN_SESSION = 'unknown'
@@ -32,6 +37,8 @@ const UNKNOWN_SESSION = 'unknown'
 let configuredTarget: number | undefined
 let pending: Pending | undefined
 let isCompacting = false
+let hasTurnStartedWhileCompacting = false
+let logWrites: Promise<void> = Promise.resolve()
 let measured: { window: number; hardLimit: number } | undefined
 let shownAt: number | undefined
 
@@ -95,12 +102,25 @@ function logFileName(sessionId: string | undefined): string {
 /**
  * Appends one JSON line about a compaction to the session's own log file, so
  * sessions compacting at the same moment never rewrite each other's file.
+ * Lines are written one at a time, so two written close together both stay.
  * `$.fs.write` creates the folder. A failure here changes nothing else.
  */
-async function logCompaction(
+function logCompaction(
   $: EngineInterface,
   request: Pending,
   outcome: Outcome,
+  detail: { tokensBefore?: number; tokensAfter?: number; reason?: string },
+): Promise<void> {
+  const attempt = request.attempts + 1
+  logWrites = logWrites.then(() => writeLogLine($, request, outcome, attempt, detail))
+  return logWrites
+}
+
+async function writeLogLine(
+  $: EngineInterface,
+  request: Pending,
+  outcome: Outcome,
+  attempt: number,
   detail: { tokensBefore?: number; tokensAfter?: number; reason?: string },
 ): Promise<void> {
   try {
@@ -114,7 +134,7 @@ async function logCompaction(
       cwd: await $.session.cwd().catch(() => undefined),
       outcome,
       reason: detail.reason,
-      attempt: request.attempts + 1,
+      attempt,
       tokensAtCall: request.atCall?.tokens,
       target: request.atCall?.target,
       hardLimit: request.atCall?.hardLimit,
@@ -128,12 +148,33 @@ async function logCompaction(
   }
 }
 
+/**
+ * Cancels the queued compaction because a new turn started before it ran, so
+ * a compaction only ever runs at the end of the turn that asked for it. True
+ * when it cancelled one. While a compaction call is under way the answer waits
+ * for that call: a call that fails is then cancelled, not tried again.
+ */
+async function cancelPending($: EngineInterface, startedBy: string): Promise<boolean> {
+  const request = pending
+  if (request === undefined) return false
+  if (isCompacting) {
+    hasTurnStartedWhileCompacting = true
+    return false
+  }
+  pending = undefined
+  await logCompaction($, request, 'cancelled', { reason: `a new turn started first (${startedBy})` })
+  return true
+}
+
 async function runPending($: EngineInterface): Promise<void> {
   const request = pending
   if (request === undefined || isCompacting) return
   isCompacting = true
+  hasTurnStartedWhileCompacting = false
   try {
-    const done = await $.session.compact({ instructions: request.keep })
+    const done = await $.session.compact({ instructions: request.keep }).finally(() => {
+      isCompacting = false
+    })
     pending = undefined
     if (done.skip !== undefined) {
       await logCompaction($, request, 'skipped', { reason: done.skip })
@@ -146,14 +187,19 @@ async function runPending($: EngineInterface): Promise<void> {
     await $.prompt.submit({ text: request.nextSteps })
   } catch (error) {
     if (pending !== request) return
-    await logCompaction($, request, 'failed', { reason: error instanceof Error ? error.message : String(error) })
+    const reason = error instanceof Error ? error.message : String(error)
+    if (hasTurnStartedWhileCompacting) {
+      pending = undefined
+      await logCompaction($, request, 'cancelled', { reason: `a new turn started first (${reason})` })
+      return
+    }
+    const logged = logCompaction($, request, 'failed', { reason })
     request.attempts += 1
     if (request.attempts >= MAX_ATTEMPTS) {
       pending = undefined
       $.ui.toast(`compact-thyself: the compaction Claude asked for could not start after ${MAX_ATTEMPTS} tries and was dropped.`)
     }
-  } finally {
-    isCompacting = false
+    await logged
   }
 }
 
@@ -211,10 +257,19 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     if (e.command !== undefined) return next(e)
+    const added: string[] = []
+    const startsTurn = e.turnId === undefined
+    if (startsTurn && (await cancelPending($, e.origin?.kind ?? 'unknown origin').catch(() => false))) added.push(CANCELLED_NOTE)
     const line = await gaugeFor($, true).catch(() => undefined)
-    if (line === undefined) return next(e)
-    return next({ ...e, context: [...(e.context ?? []), line] })
+    if (line !== undefined) added.push(line)
+    if (added.length === 0) return next(e)
+    return next({ ...e, context: [...(e.context ?? []), ...added] })
   }).catch(($, e, next) => next(e))
+
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) await cancelPending($, 'no prompt').catch(() => false)
+    return next(e)
+  })
 
   on('session.state', async ($, e, next) => {
     if (e.status === 'idle' && pending !== undefined) await runPending($)

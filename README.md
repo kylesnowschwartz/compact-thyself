@@ -38,6 +38,9 @@ under `~/.claude/plugins/data/`.
 ## Limits
 
 - Main conversation only. Subagents get no gauge, and the tool refuses them.
+- A message that is already waiting when Claude calls the tool, such as a background task's
+  report, starts a new turn before the compaction can run. The plugin then cancels the
+  compaction and tells Claude to call the tool again after it handles the message.
 - A queued compaction is lost if the plugin reloads before it starts.
 
 ## Development

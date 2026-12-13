@@ -218,6 +218,98 @@ test('aborting the turn drops the request', async ($, on) => {
   expect(tries).toBe(0)
 })
 
+const NOTE_START = '[compact-thyself] The compaction you asked for did not run'
+
+test('a message that starts a turn first cancels the queued compaction and tells Claude', async ($, on) => {
+  let tries = 0
+  const written: string[] = []
+  const seen: (readonly string[] | undefined)[] = []
+  on('session.compact', () => {
+    tries += 1
+    return { messages: [SUMMARY] } as never
+  })
+  on('prompt.submit', (_, e) => {
+    seen.push(e.context)
+    return { text: e.text }
+  })
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('clock.now', () => ({ value: 0 }))
+  on('session.id', () => ({ value: 's1' }))
+  on('session.cwd', () => ({ value: '/work' }))
+  on('fs.read', () => ({ value: '' }))
+  on('fs.write', (_, e) => {
+    written.push((e as { text: string }).text)
+    return { value: undefined }
+  })
+
+  await $.tool.run({ tool: TOOL, keep: 'k', next_steps: 'n' } as never)
+  await $.prompt.submit({ text: 'a report', origin: { kind: 'task-notification' } } as never)
+  expect(seen[0]?.some(c => c.startsWith(NOTE_START))).toBe(true)
+  expect(written.map(w => JSON.parse(w)).map(r => [r.outcome, r.reason])).toEqual([
+    ['cancelled', 'a new turn started first (task-notification)'],
+  ])
+
+  await $.prompt.submit({ text: 'the next message' } as never)
+  expect(seen[1]?.some(c => c.startsWith(NOTE_START)) ?? false).toBe(false)
+  await $.session.state({ status: 'idle' })
+  expect(tries).toBe(0)
+
+  const again = await $.tool.run({ tool: TOOL, keep: 'k', next_steps: 'n' } as never)
+  expect(again.isEnd).toBe(true)
+})
+
+test('a message delivered into the running turn, or a slash command, leaves the compaction queued', async ($, on) => {
+  const submitted: string[] = []
+  const seen: (readonly string[] | undefined)[] = []
+  on('session.compact', () => ({ messages: [SUMMARY] }) as never)
+  on('prompt.submit', (_, e) => {
+    submitted.push(e.text)
+    seen.push(e.context)
+    return { text: e.text }
+  })
+  on('session.state', (_, e) => ({ status: e.status }))
+
+  await $.tool.run({ tool: TOOL, keep: 'k', next_steps: 'go on' } as never)
+  await $.prompt.submit({ text: 'typed over the turn', turnId: 't1' } as never)
+  await $.prompt.submit({ text: '/branch', command: { name: 'branch', args: '' } } as never)
+  expect(seen.flat().some(c => c?.startsWith(NOTE_START))).toBe(false)
+  await $.session.state({ status: 'idle' })
+  expect(submitted).toEqual(['typed over the turn', '/branch', 'go on'])
+})
+
+test('a turn that starts with no prompt cancels the queued compaction', async ($, on) => {
+  let tries = 0
+  on('session.compact', () => {
+    tries += 1
+    return { messages: [SUMMARY] } as never
+  })
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+
+  await $.tool.run({ tool: TOOL, keep: 'k', next_steps: 'n' } as never)
+  await $.turn.start({ text: 'x', turnId: 't2', agentId: 'sub' } as never)
+  await $.turn.start({ text: 'x', turnId: 't3' } as never)
+  await $.session.state({ status: 'idle' })
+  expect(tries).toBe(0)
+})
+
+test('a compaction refused while a new turn starts is cancelled, not tried again', async ($, on) => {
+  let tries = 0
+  on('session.compact', async () => {
+    tries += 1
+    await $.prompt.submit({ text: 'a report', origin: { kind: 'peer' } } as never)
+    throw new Error('a turn is in flight')
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('session.state', (_, e) => ({ status: e.status }))
+
+  await $.tool.run({ tool: TOOL, keep: 'k', next_steps: 'n' } as never)
+  await $.session.state({ status: 'idle' })
+  await $.session.state({ status: 'idle' })
+  expect(tries).toBe(1)
+})
+
 const ROW = { plugin: 'compact-thyself', surface: 'terminal', component: 'ToolUse', requestId: 'call-1' } as const
 const CALL = { tool_use_id: 'call-1', isRunning: false, isErrored: false, isInterrupted: false }
 
